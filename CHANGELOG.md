@@ -2,6 +2,10 @@
 
 `git log` stays the source of truth; this file is the readable summary.
 
+## v0.7.2 — 2026-12-14
+
+- Handle termination during service restarts. Allow active requests up to six seconds to finish. Long-lived connections can close at the deadline.
+
 ## v0.7.0 — 2026-11-04
 
 - Account erasure (prds#120): `DELETE /internal/accounts/{account_id}/data` on the health listener (22621,

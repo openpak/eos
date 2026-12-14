@@ -58,3 +58,9 @@ podman-auto-update pull `:latest`.
 ```sh
 go run ./cmd/eosd            # :22620, health :22621
 ```
+
+## Process termination
+
+Send `SIGTERM` or `SIGINT` and allow at least ten seconds before forcing a stop.
+Allow active requests up to six seconds to finish. Long-lived connections can close at the deadline.
+Check the service logs before retrying interrupted writes.

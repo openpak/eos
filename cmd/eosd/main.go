@@ -13,7 +13,6 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"flag"
 	"io"
@@ -38,6 +37,8 @@ var (
 )
 
 func main() {
+	listeners := newHTTPGroup()
+	defer listeners.stop()
 	flag.Parse()
 	httplog.PathFunc = logPath
 	signer, err := loadSigner(*keyFile)
@@ -49,9 +50,9 @@ func main() {
 		*idSecret = randomHex(32)
 	}
 	s := newServer(newIdentityClient(), signer, []byte(*idSecret))
-	s.startStore(context.Background(), os.Getenv("EOS_DATABASE_URL"))
+	s.startStore(listeners.ctx, os.Getenv("EOS_DATABASE_URL"))
 
-	go func() {
+	{
 		h := http.NewServeMux()
 		h.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
 			writeJSON(w, 200, map[string]any{"status": "ok"})
@@ -60,12 +61,13 @@ func main() {
 		h.HandleFunc("/internal/v1/owner/", s.puidOwner)
 		h.HandleFunc("/internal/accounts/", s.eraseHandler)
 		log.Printf("[eos] health on %s", *healthAddr)
-		log.Fatal(http.ListenAndServe(*healthAddr, httplog.Middleware(h)))
-	}()
+		listeners.listen(&http.Server{Addr: *healthAddr, Handler: httplog.Middleware(h)})
+	}
 
 	log.Printf("[eos] serving the EOS API on %s", *addr)
 	srv := &http.Server{Addr: *addr, Handler: httplog.Middleware(s), ReadHeaderTimeout: 30 * time.Second}
-	log.Fatal(srv.ListenAndServe())
+	listeners.listen(srv)
+	listeners.wait()
 }
 
 type server struct {
