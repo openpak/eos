@@ -2,23 +2,16 @@
 
 Title `0100B0C013912000`, update 2026.18.0 (v3997696). Unity IL2CPP; EOS SDK 1.16.4 as
 `Data/Plugins/EOSSDK-Switch-Shipping.nro`, loaded at runtime. Its matchmaker and game server are
-Impostor (`platforms/switch/games/among-us`). Runs recorded 2026-10-10 on Harbor (desktop, console mode,
-firmware 23.0.1, build `64949c8e1d`), run directory `eos-host`, test account email3.
+Impostor (`platforms/switch/games/among-us`). Harbor verification on 2026-12-16 used Switch build 7239
+with the matching OpenPak Switch Patcher overlay.
 
-## What the game needs, in order
+## Sign-in and matchmaking
 
-1. EOS sign-in: the whole sequence in [`protocol.md`](protocol.md) §5. **Served and working**:
-   config document, client token, per-product config, KWS age gate info, Connect login on the
-   NSA id_token, KWS permissions.
-2. Its own date-of-birth age gate, once per save (the game's screen, not a server call).
-3. `https://backend.innersloth.com/api/user/...`: Innersloth's account backend. First call
-   after the age gate; unanswered, the game says "Could not connect to your Among Us Account.
-   (Error FriendCodeFail)" and greys out ONLINE. **Served by eosd, not yet reachable**: the
-   name is outside the signed redirect ceiling, so Harbor resolves it to the real Innersloth
-   (`104.20.x.x`), which refuses an OpenPak EOS token. Waiting on the owner's ceiling signature
-   (`.innersloth.com`).
-4. `matchmaker.among.us /api/user`, `/api/games`, then UDP to Impostor: `platforms/switch/games/among-us`,
-   served by that repository.
+Harbor completed EOS Connect sign-in, the first-run prompts and the
+Innersloth account request. The account indicator turned green. The
+matchmaker accepted the user and game requests, and the host entered
+a private room through the DTLS front. Joining from a second account
+and completing a match still need verification.
 
 ## The Innersloth backend as eosd answers it
 
@@ -26,22 +19,24 @@ Paths and JSON names are the game's own, read from its IL2CPP metadata (string l
 `[JsonProperty]` arguments): `user/username`, `user/friends`, `user/friends/received-requests`,
 `user/friends/request`, `user/friends/request-by-friendcode`, `user/blocks`,
 `user/lobby/invites`, plus `user/report-player`, `user/accounts/deletion`,
-`user/redeem-currency`, `user/validate-receipt[-batch]` (not answered yet; logged). Bodies are
+`user/redeem-currency`, `user/validate-receipt[-batch]`. Bodies are
 JSON:API shaped, `{"data":{"type":…,"attributes":{…}}}`; a friend code is
 `{"username","discriminator"}`. Authorization is the EOS token eosd minted (checked with eosd's
 own key).
 
 - The friend code is derived from the PUID (two short words and four digits), so it never
   changes and needs no storage. Renaming is accepted and ignored.
-- Friends, requests, blocks and lobby invites live in memory; a restart loses them, never a
-  sign-in.
-- Which method each path takes (GET friend code, POST/PUT/DELETE on requests) is inferred from
-  the field names; the first run past the ceiling settles it. Every request outside the table
-  is logged by shape (`[innersloth] !! unhandled`).
+- Account core stores friendships, requests and blocks. PostgreSQL holds
+  the account mapping, pending deletion flag and lobby invites.
 
-## Open
+## Inventory and Rewards
 
-- Ceiling signature for `.innersloth.com` (`internal protocol notes`), then: friend code shows,
-  ONLINE enables, `/api/user` reaches Impostor, two consoles in one lobby.
-- KWS answers every player as an adult; a minor's restrictions come from the console's parental
-  controls (nx-pctl), which the SDK checks itself before KWS.
+The game requested `GET /inventory/v2/{deployment}/players/{playerId}/profile`
+during sign-in. This route is unhandled. The native shop opened with zero
+Beans and Stars and listed hats for 500 Beans. The existing
+`user/redeem-currency` handler returns a zero-cost response. It neither
+debits Rewards nor records durable ownership. No purchase was made.
+
+Keep Rewards checkout disabled until the authenticated inventory, displayed
+balance, server-validated price, purchase receipt and ownership after a
+restart have all been verified. Stars and platform receipts remain separate.
