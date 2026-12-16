@@ -10,7 +10,7 @@ with the matching OpenPak Switch Patcher overlay.
 Harbor completed EOS Connect sign-in, the first-run prompts and the
 Innersloth account request. The account indicator turned green. The
 matchmaker accepted the user and game requests, and the host entered
-a private room through the DTLS front. Joining from a second account
+a private room on Impostor over UDP 22603. Joining from a second account
 and completing a match still need verification.
 
 ## The Innersloth backend as eosd answers it
