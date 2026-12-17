@@ -5,8 +5,9 @@
 ## v0.8.0 — 2026-12-17
 
 - Add opt-in Among Us Rewards wallet (`cmd/eosd/among_wallet.go`) gated by `AMONG_US_REWARDS_DEPLOYMENT` with `REWARDS_EVENTS_URL` and `REWARDS_EVENTS_KEY[_FILE]`:
-  - `GET /inventory/v2/{deployment}/players/{playerId}/profile` returns linked `/beans/normal` balance and verified `/hats/unlocked` items (`Cache-Control: no-store`; frozen/unlinked accounts receive zero beans and no hats).
-  - `POST /api/user/redeem-currency` fails closed with `403` when disabled (removing the zero-cost response), and when enabled redeems verified items at their exact expected Bean price (currently `hat_bsb2_watermelon` at 500 Beans) via deterministic `trans_id`.
+  - `GET /inventory/v2/{deployment}/players/{playerId}/profile` returns linked `/beans/normal` balance and verified unlocked items across `/hats/unlocked`, `/skins/unlocked`, `/visors/unlocked`, `/pets/unlocked`, and `/nameplates/unlocked` (`Cache-Control: no-store`; frozen/unlinked accounts receive zero beans and no unlocked items).
+  - `POST /api/user/redeem-currency` fails closed with `403` when disabled (removing the zero-cost response), and when enabled redeems verified items at their exact expected Bean price via deterministic `trans_id`.
+  - Support optional `AMONG_US_REWARDS_CATALOG_FILE` (Rewards import JSON) to load deliverable Bean-priced entries across all five slots (defaulting to `hat_bsb2_watermelon` at 500 Beans when unset), plus `tools/catalog/gen_among_rewards.py` to generate the import JSON from the local Switch build's ReferenceDataGroup bundle and Addressables catalog.
 
 ## v0.7.2 — 2026-12-14
 

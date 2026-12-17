@@ -3,10 +3,13 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
+	"log"
 	"math"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,9 +23,21 @@ const (
 	watermelonPrice = 500
 )
 
+// Verified Switch 2026.18.0 EOS inventory paths (from IL2CPP metadata).
+var amongSlotPaths = map[string]string{
+	"hat":       "/hats/unlocked",
+	"skin":      "/skins/unlocked",
+	"visor":     "/visors/unlocked",
+	"pet":       "/pets/unlocked",
+	"nameplate": "/nameplates/unlocked",
+}
+
 type amongWallet struct {
 	deployment string
 	wallet     emit.Wallet
+	// prices maps "<slot>:<game_ref>" to the exact Bean cost displayed by the supported client build.
+	// The client sends no quoted price on redeem-currency, so only entries here may be debited.
+	prices map[string]int
 }
 
 func envOrFile(key string) string {
@@ -37,11 +52,64 @@ func envOrFile(key string) string {
 	return ""
 }
 
+func defaultAmongPrices() map[string]int {
+	return map[string]int{
+		"hat:" + watermelon: watermelonPrice,
+	}
+}
+
+func loadAmongCatalog(path string) (map[string]int, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var doc struct {
+		Items []struct {
+			Slot        string `json:"slot"`
+			GameRef     string `json:"game_ref"`
+			Price       int    `json:"price"`
+			Deliverable bool   `json:"deliverable"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil, err
+	}
+	out := map[string]int{}
+	for _, it := range doc.Items {
+		if !it.Deliverable || it.Price <= 0 || it.GameRef == "" || amongSlotPaths[it.Slot] == "" {
+			continue
+		}
+		out[it.Slot+":"+it.GameRef] = it.Price
+	}
+	return out, nil
+}
+
 func amongWalletFromEnv() amongWallet {
-	return amongWallet{
+	w := amongWallet{
 		deployment: strings.TrimSpace(os.Getenv("AMONG_US_REWARDS_DEPLOYMENT")),
 		wallet:     emit.Wallet{Profile: emit.Profile{Game: "among-us", Namespace: "switch", Inventory: true, Shop: true, Redeem: true, Currency: "Beans"}, URL: strings.TrimSpace(os.Getenv("REWARDS_EVENTS_URL")), Key: envOrFile("REWARDS_EVENTS_KEY")},
+		prices:     defaultAmongPrices(),
 	}
+	if p := strings.TrimSpace(os.Getenv("AMONG_US_REWARDS_CATALOG_FILE")); p != "" {
+		cat, err := loadAmongCatalog(p)
+		if err != nil {
+			log.Printf("[among-us] rewards catalog load failed (%s): %v (disabling native catalog)", p, err)
+			w.prices = map[string]int{}
+		} else {
+			w.prices = cat
+			log.Printf("[among-us] loaded %d verified rewards catalog items", len(cat))
+		}
+	}
+	return w
+}
+
+func parseAmongItemID(itemID string) (slot, ref string, ok bool) {
+	for s, pfx := range amongSlotPaths {
+		if rest, matched := strings.CutPrefix(itemID, pfx+"/"); matched && rest != "" && !strings.Contains(rest, "/") {
+			return s, rest, true
+		}
+	}
+	return "", "", false
 }
 
 // Only a Connect login for this deployment can resolve the player's Switch link.
@@ -89,10 +157,22 @@ func (a amongWallet) profile(s *server, w http.ResponseWriter, r *http.Request) 
 	contents := map[string]any{beansPath: int64(0)}
 	if inv.Account != "" && !inv.Frozen {
 		contents[beansPath] = min(max(inv.Balance, 0), math.MaxInt32)
+		byPath := map[string][]string{}
 		for _, item := range inv.Owned {
-			if item.Slot == "hat" && item.GameRef == watermelon {
-				contents[hatPath] = []string{watermelon}
+			p := amongSlotPaths[item.Slot]
+			if p == "" || item.GameRef == "" {
+				continue
 			}
+			if _, allowed := a.prices[item.Slot+":"+item.GameRef]; !allowed {
+				continue
+			}
+			if !slices.Contains(byPath[p], item.GameRef) {
+				byPath[p] = append(byPath[p], item.GameRef)
+			}
+		}
+		for p, refs := range byPath {
+			slices.Sort(refs)
+			contents[p] = refs
 		}
 	}
 	writeJSON(w, 200, map[string]any{"playerId": parts[5], "inventoryName": "profile", "prefix": "", "instance": "", "contents": contents})
@@ -107,9 +187,12 @@ func (a amongWallet) purchase(s *server, ctx context.Context, c map[string]any, 
 	if a.deployment == "" {
 		return purchaseError(403)
 	}
+	itemID := attr(body, "item_id")
+	slot, ref, ok := parseAmongItemID(itemID)
+	expectedPrice, known := a.prices[slot+":"+ref]
 	// The client sends no quoted amount. Only sell a verified item at the
 	// exact cost displayed by the supported build, even if the catalog changes.
-	if attr(body, "item_id") != hatPath+"/"+watermelon || attr(body, "currency_type") != beansPath || attr(body, "platform") != "switch" {
+	if !ok || !known || expectedPrice <= 0 || attr(body, "currency_type") != beansPath || attr(body, "platform") != "switch" {
 		return purchaseError(400)
 	}
 	sub, ok := a.subject(s, c, str(c, "sub"))
@@ -126,22 +209,22 @@ func (a amongWallet) purchase(s *server, ctx context.Context, c map[string]any, 
 		return purchaseError(403)
 	}
 	for _, item := range snap.Items {
-		if item.Slot != "hat" || item.GameRef != watermelon || item.Price != watermelonPrice {
+		if item.Slot != slot || item.GameRef != ref || item.Price != expectedPrice {
 			continue
 		}
 		cost := 0
 		if !item.Owned {
-			if snap.Balance < watermelonPrice {
+			if snap.Balance < int64(expectedPrice) {
 				return purchaseError(409)
 			}
-			sum := sha256.Sum256([]byte(snap.Account + "\x00" + watermelon))
-			receipt, err := a.wallet.Buy(ctx, sub, watermelon, fmt.Sprintf("au_%x", sum[:16]), watermelonPrice)
+			sum := sha256.Sum256([]byte(snap.Account + "\x00" + ref))
+			receipt, err := a.wallet.Buy(ctx, sub, ref, fmt.Sprintf("au_%x", sum[:16]), expectedPrice)
 			if err != nil || receipt.Receipt <= 0 {
 				return purchaseError(409)
 			}
-			cost = watermelonPrice
+			cost = expectedPrice
 		}
-		return 200, data("purchase", map[string]any{"item_id": hatPath + "/" + watermelon, "currency_type": beansPath, "platform": "switch", "item_cost": cost})
+		return 200, data("purchase", map[string]any{"item_id": itemID, "currency_type": beansPath, "platform": "switch", "item_cost": cost})
 	}
 	return purchaseError(409)
 }

@@ -28,6 +28,8 @@ who is in an Among Us room. Unset: the endpoint answers 401.
 
 `AMONG_US_REWARDS_DEPLOYMENT` (optional): enables the Among Us Rewards wallet (`GET /inventory/v2/{deployment}/players/{playerId}/profile` and `POST /api/user/redeem-currency`) when paired with `REWARDS_EVENTS_URL` and `REWARDS_EVENTS_KEY` (or `REWARDS_EVENTS_KEY_FILE`). Unset (default): the inventory profile route is not matched and `user/redeem-currency` fails closed with `403`. See [among-us.md](among-us.md).
 
+`AMONG_US_REWARDS_CATALOG_FILE` (optional): path to a Rewards import JSON file (`{"items":[{"slot","game_ref","price","deliverable"}]}`) produced from the supported Switch build by `tools/catalog/gen_among_rewards.py`. When set, `eosd` uses its deliverable Bean-priced entries across `hat`, `skin`, `visor`, `pet`, and `nameplate` slots for price verification and inventory mapping instead of the single built-in `hat_bsb2_watermelon` (500 Beans) entry.
+
 ## Account erasure
 
 `DELETE /internal/accounts/{account_id}/data` on the health listener (`http://openpak-eos:22621`, never routed

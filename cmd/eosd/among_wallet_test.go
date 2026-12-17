@@ -60,6 +60,7 @@ func TestAmongWalletProfile(t *testing.T) {
 	s.rememberOwner(puid, baasID)
 	s.among = amongWallet{
 		deployment: dep,
+		prices:     defaultAmongPrices(),
 		wallet: emit.Wallet{
 			Profile: emit.Profile{Game: "among-us", Namespace: "switch", Inventory: true, Shop: true, Redeem: true, Currency: "Beans"},
 			URL:     rw.URL,
@@ -266,6 +267,7 @@ func TestAmongWalletPurchase(t *testing.T) {
 
 	s.among = amongWallet{
 		deployment: dep,
+		prices:     defaultAmongPrices(),
 		wallet: emit.Wallet{
 			Profile: emit.Profile{Game: "among-us", Namespace: "switch", Inventory: true, Shop: true, Redeem: true, Currency: "Beans"},
 			URL:     rw.URL,
@@ -361,7 +363,72 @@ func TestAmongWalletKeyFile(t *testing.T) {
 	t.Setenv("REWARDS_EVENTS_KEY_FILE", keyPath)
 
 	w := amongWalletFromEnv()
-	if w.deployment != "dep-1" || w.wallet.URL != "http://rewards:20180" || w.wallet.Key != "file-secret" {
+	if w.deployment != "dep-1" || w.wallet.URL != "http://rewards:20180" || w.wallet.Key != "file-secret" || w.prices["hat:"+watermelon] != watermelonPrice {
 		t.Fatalf("unexpected wallet from env: %+v", w)
+	}
+}
+
+func TestAmongWalletMultiSlotCatalog(t *testing.T) {
+	dir := t.TempDir()
+	catPath := filepath.Join(dir, "catalog.json")
+	catJSON := `{"catalog_rev":"switch-2026.18.0","items":[
+		{"slot":"hat","game_ref":"hat_a","price":150,"deliverable":true},
+		{"slot":"visor","game_ref":"visor_b","price":300,"deliverable":true},
+		{"slot":"skin","game_ref":"skin_c","price":1500,"deliverable":false},
+		{"slot":"unknown","game_ref":"x","price":100,"deliverable":true}
+	]}`
+	if err := os.WriteFile(catPath, []byte(catJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	prices, err := loadAmongCatalog(catPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(prices) != 2 || prices["hat:hat_a"] != 150 || prices["visor:visor_b"] != 300 {
+		t.Fatalf("unexpected prices: %v", prices)
+	}
+	if _, ok := prices["skin:skin_c"]; ok {
+		t.Fatal("undeliverable item should be excluded")
+	}
+
+	const (
+		dep    = "dep-au"
+		puid   = "cccccccccccccccccccccccccccccccc"
+		baasID = "9988776655443322"
+	)
+	rw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"account": "acct-2",
+			"balance": int64(400),
+			"owned": []map[string]any{
+				{"slot": "visor", "game_ref": "visor_b"},
+				{"slot": "hat", "game_ref": "hat_a"},
+				{"slot": "hat", "game_ref": "unlisted"},
+			},
+		})
+	}))
+	defer rw.Close()
+
+	s := testServer(t)
+	s.rememberOwner(puid, baasID)
+	s.among = amongWallet{
+		deployment: dep,
+		prices:     prices,
+		wallet:     emit.Wallet{Profile: emit.Profile{Game: "among-us", Namespace: "switch", Inventory: true}, URL: rw.URL, Key: "k"},
+	}
+	tok := s.signer.sign(map[string]any{"iss": issuer, "sub": puid, "pfdid": dep, "t": "connect", "exp": time.Now().Add(time.Hour).Unix()})
+	rec := do(s, http.MethodGet, "https://api.epicgames.dev/inventory/v2/"+dep+"/players/"+puid+"/profile", "", map[string]string{"Authorization": "Bearer " + tok})
+	if rec.Code != 200 {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body)
+	}
+	var out struct {
+		Contents map[string]any `json:"contents"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &out)
+	if hats, _ := out.Contents["/hats/unlocked"].([]any); len(hats) != 1 || hats[0] != "hat_a" {
+		t.Fatalf("hats=%v", hats)
+	}
+	if visors, _ := out.Contents["/visors/unlocked"].([]any); len(visors) != 1 || visors[0] != "visor_b" {
+		t.Fatalf("visors=%v", visors)
 	}
 }
