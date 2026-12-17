@@ -31,12 +31,9 @@ own key).
 
 ## Inventory and Rewards
 
-The game requested `GET /inventory/v2/{deployment}/players/{playerId}/profile`
-during sign-in. This route is unhandled. The native shop opened with zero
-Beans and Stars and listed hats for 500 Beans. The existing
-`user/redeem-currency` handler returns a zero-cost response. It neither
-debits Rewards nor records durable ownership. No purchase was made.
+`eosd` now implements opt-in Rewards-backed handlers for:
 
-Keep Rewards checkout disabled until the authenticated inventory, displayed
-balance, server-validated price, purchase receipt and ownership after a
-restart have all been verified. Stars and platform receipts remain separate.
+- `GET /inventory/v2/{deployment}/players/{playerId}/profile` (on `api.epicgames.dev`): validates the EOS Connect access token or Switch ID token (`iss`, `pfdid`, `sub`, `exp`) and returns `/beans/normal` from the linked OpenPak Rewards balance plus `/hats/unlocked` for verified owned items (`Cache-Control: no-store`). Unlinked or frozen accounts receive `0` Beans and no unlocked hats; Rewards outages return `503`.
+- `POST /api/user/redeem-currency` (on `backend.innersloth.com`): fails closed with `403` when `AMONG_US_REWARDS_DEPLOYMENT` is unset (no zero-cost grants). When enabled, it only accepts verified items at the exact Bean price shown by the supported build (currently `hat_bsb2_watermelon` at `500` Beans) and debits Rewards once via a deterministic `trans_id`. Already-owned retries return `200` with `item_cost: 0`.
+
+Both routes stay disabled unless `AMONG_US_REWARDS_DEPLOYMENT`, `REWARDS_EVENTS_URL`, and `REWARDS_EVENTS_KEY` (or `REWARDS_EVENTS_KEY_FILE`) are configured. Keep Rewards checkout disabled in production until the displayed balance, purchase receipt, and ownership after a restart are verified in Harbor. Stars and platform receipts remain separate.

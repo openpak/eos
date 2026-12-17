@@ -54,10 +54,6 @@ func TestInnerslothShapes(t *testing.T) {
 		t.Fatalf("B sees %d requests", len(got))
 	}
 
-	p := call(tokA, "POST", "user/redeem-currency", `{"data":{"type":"redeem","attributes":{"item_id":"hat_x","currency_type":1,"platform":8}}}`)
-	if p["item_id"] != "hat_x" || p["currency_type"] != float64(1) || p["item_cost"] != float64(0) {
-		t.Fatalf("redeem: %v", p)
-	}
 	r := call(tokA, "POST", "user/validate-receipt", `{"data":{"type":"receipt","attributes":{"entitlement_type":"dlc","receipt":{"items":["a"]}}}}`)
 	if r["entitlement_type"] != "dlc" {
 		t.Fatalf("receipt: %v", r)

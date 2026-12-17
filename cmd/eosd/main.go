@@ -50,6 +50,7 @@ func main() {
 		*idSecret = randomHex(32)
 	}
 	s := newServer(newIdentityClient(), signer, []byte(*idSecret))
+	s.among = amongWalletFromEnv()
 	s.startStore(listeners.ctx, os.Getenv("EOS_DATABASE_URL"))
 
 	{
@@ -71,6 +72,7 @@ func main() {
 }
 
 type server struct {
+	among  amongWallet
 	ids    identityClient
 	signer *signer
 	secret []byte
@@ -108,6 +110,7 @@ func (s *server) route(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	switch {
+	case r.Method == http.MethodGet && strings.HasPrefix(p, "/inventory/v2/") && s.among.profile(s, w, r):
 	case strings.HasPrefix(p, "/sdk/v1/"):
 		s.sdkConfig(w, r)
 	case p == "/auth/v1/oauth/token":

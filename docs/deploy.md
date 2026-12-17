@@ -26,6 +26,8 @@ never routed by Traefik), which answers `{"baas_user_id":"..."}` (also `/interna
 Connect login (kept in Postgres), 404 otherwise. Impostor (`among-us`) calls it, with the same key, to tell rewards
 who is in an Among Us room. Unset: the endpoint answers 401.
 
+`AMONG_US_REWARDS_DEPLOYMENT` (optional): enables the Among Us Rewards wallet (`GET /inventory/v2/{deployment}/players/{playerId}/profile` and `POST /api/user/redeem-currency`) when paired with `REWARDS_EVENTS_URL` and `REWARDS_EVENTS_KEY` (or `REWARDS_EVENTS_KEY_FILE`). Unset (default): the inventory profile route is not matched and `user/redeem-currency` fails closed with `403`. See [among-us.md](among-us.md).
+
 ## Account erasure
 
 `DELETE /internal/accounts/{account_id}/data` on the health listener (`http://openpak-eos:22621`, never routed

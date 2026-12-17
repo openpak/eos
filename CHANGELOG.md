@@ -2,6 +2,12 @@
 
 `git log` stays the source of truth; this file is the readable summary.
 
+## v0.8.0 — 2026-12-17
+
+- Add opt-in Among Us Rewards wallet (`cmd/eosd/among_wallet.go`) gated by `AMONG_US_REWARDS_DEPLOYMENT` with `REWARDS_EVENTS_URL` and `REWARDS_EVENTS_KEY[_FILE]`:
+  - `GET /inventory/v2/{deployment}/players/{playerId}/profile` returns linked `/beans/normal` balance and verified `/hats/unlocked` items (`Cache-Control: no-store`; frozen/unlinked accounts receive zero beans and no hats).
+  - `POST /api/user/redeem-currency` fails closed with `403` when disabled (removing the zero-cost response), and when enabled redeems verified items at their exact expected Bean price (currently `hat_bsb2_watermelon` at 500 Beans) via deterministic `trans_id`.
+
 ## v0.7.2 — 2026-12-14
 
 - Handle termination during service restarts. Allow active requests up to six seconds to finish. Long-lived connections can close at the deadline.

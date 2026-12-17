@@ -62,9 +62,11 @@ func (s *server) innersloth(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/api/")
 	tok, err := bearer(r.Header.Get("Authorization"))
 	var puid string
+	var claims map[string]any
 	if err == nil {
 		if c, err := s.signer.verify(tok); err == nil {
 			puid = str(c, "sub")
+			claims = c
 		}
 	}
 	if puid == "" {
@@ -144,10 +146,7 @@ func (s *server) innersloth(w http.ResponseWriter, r *http.Request) {
 		// AnnouncementList {announcements, page, pages}. No in-game news on OpenPak yet.
 		out = data("announcements", map[string]any{"announcements": []any{}, "page": 1, "pages": 1})
 	case path == "user/redeem-currency" && r.Method == http.MethodPost:
-		// RedeemCurrency {item_id, currency_type, platform} -> ResponsePurchase. No wallet is kept
-		// here yet: the item is granted at no cost.
-		out = data("purchase", map[string]any{"item_id": attrRaw(body, "item_id"),
-			"currency_type": attrRaw(body, "currency_type"), "platform": attrRaw(body, "platform"), "item_cost": 0})
+		status, out = s.among.purchase(s, r.Context(), claims, body)
 	case (path == "user/validate-receipt" || path == "user/validate-receipt-batch") && r.Method == http.MethodPost:
 		kind := receiptKind(body)
 		log.Printf("[innersloth] %s entitlement_type=%s kind=%s body=%s", path, attr(body, "entitlement_type"), kind,
